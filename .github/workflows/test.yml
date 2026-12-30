@@ -51,9 +51,9 @@ jobs:
           tar -xzf "$env:RUNNER_TEMP\$f" -C "$env:RUNNER_TEMP\tor"
           Get-ChildItem -Recurse "$env:RUNNER_TEMP\tor" -Filter tor.exe | Copy-Item -Destination "$env:RUNNER_TEMP\tor.exe"
           Write-Host "Tor ${ver}: $((Get-Item $env:RUNNER_TEMP\tor.exe).Length) bytes"
-      - name: Install
+      - name: Install (no options, no one to answer)
         shell: powershell
-        run: .\install.ps1 -Yes
+        run: .\install.ps1
       - name: Install again (repairs, changes nothing else)
         shell: powershell
         run: .\install.ps1 -Yes -BlockSocial -SocialAllow Telegram

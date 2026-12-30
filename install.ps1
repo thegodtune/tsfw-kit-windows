@@ -45,7 +45,8 @@ if (-not $supported) {
   Say 'This kit is tested on 64-bit Windows 10 22H2 and Windows 11 (and Server 2022/2025).'
   if (-not $Force) { Say 'Nothing was changed. Use -Force to try anyway.'; exit 1 }
 }
-$unattended = $Yes -or -not [Environment]::UserInteractive
+# Nobody to answer (a service, a script, input piped in): ask nothing.
+$unattended = $Yes -or -not [Environment]::UserInteractive -or [Console]::IsInputRedirected
 $social = @(Select-SocialGroups $BlockSocial.IsPresent $SocialAllow $unattended)
 
 Step 'Kit files'
