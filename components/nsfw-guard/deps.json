@@ -1,0 +1,65 @@
+{
+  "_comment": "What nsfw-guard runs, pinned by checksum. The installer downloads each once (or takes it from a bundle) and verifies it.",
+  "python": {
+    "name": "python-3.13.17-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+    "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+    "size": 11441267
+  },
+  "ffmpeg": {
+    "name": "ffmpeg-9.1-essentials_build.zip",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+    "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+    "size": 119467219
+  },
+  "model": {
+    "name": "640m.onnx",
+    "url": "https://raw.githubusercontent.com/thegodtune/tsfw-kit/61096efb32a95b014255408cc7166e7565f7e2cb/components/nsfw-guard/models/640m.onnx",
+    "sha256": "04fe3d77980780c1f8297dc6d7f942fd5b3abe6942a188f742a85241e4f634eb",
+    "size": 103538690
+  },
+  "wheels": [
+    {
+      "name": "nudenet-3.4.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/1c/ee/1aa02d44ba958cc77e16ff1e41a0aac5e721037db7bf62b9c9d124917f87/nudenet-3.4.2-py3-none-any.whl",
+      "sha256": "5937dbd84e5d8e5de038f08ffea5a1bb50a08475776bf2b4795914ce0eaf0331",
+      "size": 10595223
+    },
+    {
+      "name": "numpy-2.5.5-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/45/74/bb9161943fb65caf24e4bb04c788f5c7815e6cb78ac595e7f46781033c82/numpy-2.5.5-cp313-cp313-win_amd64.whl",
+      "sha256": "e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68",
+      "size": 12573354
+    },
+    {
+      "name": "onnxruntime-1.32.0-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/6f/ee/a776ccc71ba54de3739c20c7c815d9695c55db1d08e2b3c621452676c23f/onnxruntime-1.32.0-cp313-cp313-win_amd64.whl",
+      "sha256": "c7f9aa98036ba2a47aa041a4a8c6d0a1f7bfe1bde44c131dcd15ce334f2f148d",
+      "size": 16697937
+    },
+    {
+      "name": "opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/26/d1/a52c8d8e1cecf86725930170dfba1c7c1f59674ac8f131e96583aa41433d/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+      "sha256": "2fd11ce2e88feb28869ad5762a31546ce0062e7c55c130c425ccd3918a19e4fa",
+      "size": 47789463
+    },
+    {
+      "name": "flatbuffers-26.12.11-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl",
+      "sha256": "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
+      "size": 30962
+    },
+    {
+      "name": "protobuf-7.37.0-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/2d/4f/8f5e5c666de369b3eb8d4db6419425c7bbc7dd1ff8cddad21b0030960772/protobuf-7.37.0-cp310-abi3-win_amd64.whl",
+      "sha256": "ede61b5c93df06bbb412067ea5b07cd150e1eddafe368a4434186947a4ae4522",
+      "size": 473735
+    },
+    {
+      "name": "packaging-26.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+      "size": 140049
+    }
+  ]
+}

@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $src = $PSScriptRoot
-foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $src "lib\$f.ps1") }
+foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'NsfwGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $src "lib\$f.ps1") }
 
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -64,6 +64,10 @@ if ((Resolve-Path $src).Path -ne (Resolve-Path $script:KitDir).Path) {
   $tg = Join-Path $script:KitDir 'components\tor-guard\bin'
   New-Item -ItemType Directory -Force $tg | Out-Null
   Copy-Item (Join-Path $src 'components\tor-guard\bin\tor-guard.exe') $tg -Force
+  $ng = Join-Path $script:KitDir 'components\nsfw-guard'
+  New-Item -ItemType Directory -Force (Join-Path $ng 'bin') | Out-Null
+  foreach ($f in 'deps.json', 'classifier.py', 'worker.py') { Copy-Item (Join-Path $src "components\nsfw-guard\$f") $ng -Force }
+  Copy-Item (Join-Path $src 'components\nsfw-guard\bin\nsfw-guard.exe') (Join-Path $ng 'bin') -Force
   foreach ($f in 'install.ps1', 'check.ps1', 'VERSION', 'LICENSE') { Copy-Item (Join-Path $src $f) $script:KitDir -Force }
   $eg = Join-Path $script:KitDir 'components\extension-guard'
   New-Item -ItemType Directory -Force (Join-Path $eg 'bin') | Out-Null
@@ -92,6 +96,9 @@ Install-TorGuard
 
 Step 'egress-guard (no DNS around dns-guard, no encrypted DNS, no VPNs, no Tor relays)'
 Install-EgressGuard
+
+Step 'nsfw-guard (explicit videos blocked and removed, offline)'
+Install-NsfwGuard
 
 Step 'AI agents'
 Install-AgentsRequest $AgentsRequest

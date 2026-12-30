@@ -9,10 +9,11 @@ function Check([string]$m, [scriptblock]$t) { try { if (& $t) { Pass $m } else {
 
 $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 . (Join-Path $kit 'lib\Common.ps1')
-foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
+foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'NsfwGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
-Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
+$first = @(Invoke-KitCheck)
+if ($first.Count) { Fail "self-check finds nothing wrong (found: $($first -join '; '))" } else { Pass 'self-check finds nothing wrong' }
 
 # --- ExtensionGuard -------------------------------------------------------------
 Check 'ExtensionGuard service running' { (Get-Service ExtensionGuard).Status -eq 'Running' }
@@ -181,6 +182,89 @@ foreach ($i in 1..30) { Start-Sleep 1; if (-not (Test-Path $bundle)) { $swept = 
 if ($swept) { Pass 'Tor Browser installer in Downloads removed' } else { Fail 'Tor Browser installer in Downloads removed' }
 Check 'Chrome is left alone' { & (Join-Path $kit 'tor-guard\tor-guard.exe') judge $chrome | Out-Null; $LASTEXITCODE -eq 0 }
 
+# --- nsfw-guard -----------------------------------------------------------------------------
+# Test videos are made with ffmpeg (a test pattern: clean). Explicit verdicts
+# are put in the verdict cache by hand, the way a real check would leave them.
+$ng = Join-Path $kit 'nsfw-guard'
+$ngExe = Join-Path $ng 'nsfw-guard.exe'
+$ffmpeg = Join-Path $ng 'ffmpeg\ffmpeg.exe'
+$ffplay = Join-Path $ng 'ffmpeg\ffplay.exe'
+$ngData = Join-Path $env:ProgramData 'tsfw-kit\nsfw-guard'
+$ngLog = Join-Path $ngData 'nsfw-guard.log'
+$vids = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force $vids | Out-Null
+function Wait-NgLog([string]$Text, [int]$Secs) {
+  foreach ($i in 1..$Secs) {
+    if ((Test-Path $ngLog) -and (Select-String -LiteralPath $ngLog -Pattern $Text -SimpleMatch -Quiet)) { return $true }
+    Start-Sleep 1
+  }
+  return $false
+}
+function New-TestVideo([string]$Path) {
+  $ErrorActionPreference = 'Continue'
+  & $ffmpeg -v error -y -f lavfi -i 'testsrc=size=640x360:rate=25' -t 20 -c:v mpeg4 -b:v 1M $Path 2>&1 | Out-Null
+}
+function Start-Player([string]$Path) {
+  Start-Process $ffplay -ArgumentList '-v', 'quiet', '-nodisp', '-an', '-loop', '0', "`"$Path`"" -PassThru -WindowStyle Hidden
+}
+function Show-NgLog { if (Test-Path $ngLog) { Get-Content $ngLog -Tail 30 | ForEach-Object { Write-Host "    | $_" } } }
+Check 'nsfw-guard service running' { (Get-Service nsfw-guard).Status -eq 'Running' }
+Check 'nsfw-guard starts with Windows' { (Get-Service nsfw-guard).StartType -eq 'Automatic' }
+$ready = Wait-NgLog 'classifier ready' 300
+if ($ready) { Pass 'classifier loaded (NudeNet, offline)' } else { Fail 'classifier loaded (NudeNet, offline)'; Show-NgLog }
+Check 'nsfw-guard check: a test pattern is clean' {
+  $ErrorActionPreference = 'Continue'
+  $v = Join-Path $env:TEMP 'tsfw-pattern.mp4'
+  New-TestVideo $v
+  $out = & $ngExe check $v 2>$null | Out-String
+  Write-Host "    $($out.Trim())"
+  ($LASTEXITCODE -eq 0) -and ($out -match '"nsfw":false') -and ($out -match '"stage":"screen"')
+}
+$arrived = Join-Path $vids 'tsfw-arrived.mp4'
+New-TestVideo $arrived
+$ok = Wait-NgLog "clean: $arrived" 180
+if ($ok) { Pass 'a new video in Downloads is checked on arrival' } else { Fail 'a new video in Downloads is checked on arrival'; Show-NgLog }
+$played = Join-Path $vids 'tsfw-played.mp4'
+New-TestVideo $played
+$p = Start-Player $played
+$paused = Wait-NgLog "to check $played" 30
+$clean = Wait-NgLog "clean: $played" 120
+Start-Sleep 2
+$alive = -not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).HasExited
+if ($paused -and $clean -and $alive) { Pass 'a player opening an unchecked video is paused, then let go once it is clean' }
+else { Fail "a player opening an unchecked video is paused, then let go (paused $paused, clean $clean, still playing $alive)"; Show-NgLog }
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+# Explicit verdicts, as the classifier would have left them.
+$confirmed = Join-Path $vids 'tsfw-confirmed.mp4'
+$blocked = Join-Path $vids 'tsfw-blocked.mp4'
+New-TestVideo $confirmed; New-TestVideo $blocked
+$kc = (& $ngExe key $confirmed | Out-String).Trim()
+$kb = (& $ngExe key $blocked | Out-String).Trim()
+Check 'nsfw-guard key: videos have a cache key' { $kc -and $kb -and $kc -ne $kb }
+Stop-Service nsfw-guard -Force
+$cacheFile = Join-Path $ngData 'verdicts.json'
+$cache = if (Test-Path $cacheFile) { Get-Content $cacheFile -Raw | ConvertFrom-Json } else { New-Object PSObject }
+$cache | Add-Member -Force NoteProperty $kc ([pscustomobject]@{ nsfw = $true; stage = 'careful'; confirmed = $true; action = 'deleted'; test = $true })
+$cache | Add-Member -Force NoteProperty $kb ([pscustomobject]@{ nsfw = $true; stage = 'careful'; confirmed = $false; action = 'blocked'; test = $true })
+[IO.File]::WriteAllText($cacheFile, ($cache | ConvertTo-Json -Depth 10 -Compress), (New-Object Text.UTF8Encoding $false))
+$restarted = Get-Date
+Start-Service nsfw-guard
+foreach ($i in 1..180) {
+  try { $st = Get-Content (Join-Path $ngData 'status.json') -Raw | ConvertFrom-Json; if ($st.ready -and [datetime]$st.since -ge $restarted.AddSeconds(-2)) { break } } catch { }
+  Start-Sleep 1
+}
+$renamed = Join-Path $vids 'holiday.mp4'
+$gone = $false
+try { Rename-Item $confirmed $renamed } catch { Write-Host "    (already gone before the rename: the startup scan got it)"; $gone = -not (Test-Path $confirmed) }
+foreach ($i in 1..60) { if ($gone) { break }; Start-Sleep 1; if (-not (Test-Path $renamed)) { $gone = $true } }
+if ($gone) { Pass 'a confirmed explicit video renamed to dodge: deleted on arrival' } else { Fail 'a confirmed explicit video renamed to dodge: deleted on arrival'; Show-NgLog }
+$p = Start-Player $blocked
+$killed = $false
+foreach ($i in 1..30) { Start-Sleep 1; if ($p.HasExited -or -not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) { $killed = $true; break } }
+if ($killed) { Pass 'a player opening a blocked video is killed' } else { Fail 'a player opening a blocked video is killed'; Show-NgLog; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+Check 'a blocked (unconfirmed) video is left in place' { Test-Path $blocked }
+
 # --- AI agents ------------------------------------------------------------------------
 $me = $env:USERPROFILE
 Check 'standing request in ~\.claude\CLAUDE.md' { (Get-Content "$me\.claude\CLAUDE.md" -Raw) -match 'tsfw-kit:begin' }
@@ -202,7 +286,7 @@ Set-ItemProperty $cr -Name DnsOverHttpsMode -Value off
 function Invoke-CheckTask {
   Start-ScheduledTask -TaskName tsfw-kit-check
   Start-Sleep 2
-  foreach ($i in 1..180) { if ((Get-ScheduledTask -TaskName tsfw-kit-check).State -ne 'Running') { break }; Start-Sleep 1 }
+  foreach ($i in 1..600) { if ((Get-ScheduledTask -TaskName tsfw-kit-check).State -ne 'Running') { break }; Start-Sleep 1 }
 }
 Check 'self-check task runs as SYSTEM' { (Get-ScheduledTask -TaskName tsfw-kit-check).Principal.UserId -match 'SYSTEM|S-1-5-18' }
 Remove-ItemProperty $cr -Name DnsOverHttpsMode
@@ -210,6 +294,8 @@ Remove-Item 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\WebsiteFilter' -Recurse
 $h = Get-Content $script:HostsFile | Where-Object { $_ -notmatch '0\.0\.0\.0' }; [IO.File]::WriteAllLines($script:HostsFile, $h)
 Set-Service dns-guard -StartupType Disabled; Stop-Service dns-guard -Force
 Stop-Service tor-guard -Force
+Set-Service nsfw-guard -StartupType Disabled; Stop-Service nsfw-guard -Force
+Remove-Item (Join-Path $ng 'models\640m.onnx') -Force
 & (Join-Path $kit 'egress-guard\egress-guard.exe') remove | Out-Null
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name NameServer
 Remove-Item "$env:USERPROFILE\.claude\CLAUDE.md" -Force
@@ -217,6 +303,9 @@ Check 'tampering seen by the self-check' { @(Invoke-KitCheck).Count -ge 6 }
 Invoke-CheckTask
 $left = @(Invoke-KitCheck)
 if ($left.Count) { Fail "self-check task put everything back (left: $($left -join '; '))" } else { Pass 'self-check task put everything back' }
+Check 'nsfw-guard back with its model, starting with Windows' {
+  (Get-Service nsfw-guard).Status -eq 'Running' -and (Get-Service nsfw-guard).StartType -eq 'Automatic' -and (Test-Path (Join-Path $ng 'models\640m.onnx'))
+}
 Check 'dns-guard back, starting with Windows' { (Get-Service dns-guard).Status -eq 'Running' -and (Get-Service dns-guard).StartType -eq 'Automatic' }
 Check 'proxy refused again after the repair' { Test-Refused browserling.com }
 Check 'DNS to 8.8.8.8 blocked again after the repair' { -not (Test-Dns 8.8.8.8) }

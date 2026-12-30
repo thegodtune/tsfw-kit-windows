@@ -13,7 +13,7 @@
 param([switch]$NoRepair)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') {
+foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'NsfwGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') {
   . (Join-Path $PSScriptRoot "lib\$f.ps1")
 }
 
