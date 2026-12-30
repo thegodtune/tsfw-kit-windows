@@ -195,7 +195,9 @@ func Apply(l Lists) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	_ = os.WriteFile(appliedFile(), []byte(fmt.Sprint(n)), 0o644)
+	if err := os.WriteFile(appliedFile(), []byte(fmt.Sprint(n)), 0o644); err != nil {
+		return n, fmt.Errorf("%d rules applied, but recording that failed: %w", n, err)
+	}
 	return n, nil
 }
 

@@ -114,7 +114,12 @@ function Test-Tcp([string]$ip, [int]$port) {
   try { $c.ConnectAsync($ip, $port).Wait(4000) -and $c.Connected } catch { $false } finally { $c.Dispose() }
 }
 $st = & (Join-Path $kit 'egress-guard\egress-guard.exe') status 2>&1 | Out-String
-if ($LASTEXITCODE -eq 0) { Pass "egress-guard rules all in place ($($st.Trim()))" } else { Fail "egress-guard rules all in place ($($st.Trim()))" }
+if ($LASTEXITCODE -eq 0) { Pass "egress-guard rules all in place ($($st.Trim()))" } else {
+  Fail "egress-guard rules all in place ($($st.Trim()))"
+  $d = Join-Path $env:ProgramData 'tsfw-kit'
+  Write-Host "applied record: $(Get-Content "$d\egress-guard-applied" -ErrorAction SilentlyContinue)"
+  foreach ($l in "$d\tor-guard\tor-guard.log", "$d\dns-guard\dns-guard.log") { Write-Host "--- $l"; Get-Content $l -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" } }
+}
 Check 'DNS to 8.8.8.8 blocked' { -not (Test-Dns 8.8.8.8) }
 Check 'DNS to 9.9.9.9 blocked' { -not (Test-Dns 9.9.9.9) }
 Check 'DNS to Cloudflare Families allowed' { Test-Dns 1.1.1.3 }
