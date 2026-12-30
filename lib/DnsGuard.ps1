@@ -84,6 +84,10 @@ function Set-SystemDns([string[]]$V4, [string[]]$V6) {
   Clear-DnsClientCache
 }
 
+function Get-DgListStamp {
+  (Get-ChildItem $script:DgData -Filter *.txt -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name):$($_.Length):$($_.LastWriteTimeUtc.Ticks)" }) -join ';'
+}
+
 function Install-DnsGuard([string[]]$SocialGroups) {
   New-Item -ItemType Directory -Force $script:DgDir, $script:DgData | Out-Null
   $exe = Join-Path $script:DgDir 'dns-guard.exe'
@@ -93,6 +97,7 @@ function Install-DnsGuard([string[]]$SocialGroups) {
     if ($svc -and $svc.Status -ne 'Stopped') { Stop-Service dns-guard -Force; (Get-Service dns-guard).WaitForStatus('Stopped', '00:00:20') }
     Copy-Item $new $exe -Force
   }
+  $before = Get-DgListStamp
   foreach ($f in 'allow.txt', 'extra-block.txt') {
     Copy-Item (Join-Path $PSScriptRoot "..\components\dns-guard\$f") (Join-Path $script:DgData $f) -Force
   }
@@ -112,6 +117,8 @@ function Install-DnsGuard([string[]]$SocialGroups) {
   $null = & sc.exe failure dns-guard reset= 0 actions= restart/1000/restart/1000/restart/1000
   $null = & sc.exe failureflag dns-guard 1
   Set-Service dns-guard -StartupType Automatic
+  # New lists take effect now, not at the service's next look.
+  if ((Get-DgListStamp) -ne $before -and (Get-Service dns-guard).Status -eq 'Running') { Restart-Service dns-guard -Force }
   Start-Service dns-guard
   $ok = $false
   foreach ($i in 1..30) { if (Test-DnsGuardAnswers) { $ok = $true; break }; Start-Sleep 1 }

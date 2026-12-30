@@ -55,7 +55,7 @@ func main() {
 			fmt.Println(err)
 		}
 		if changed {
-			fmt.Println("lists changed (the service picks them up within a minute)")
+			fmt.Println("lists changed (the service picks them up within 5 seconds)")
 		}
 	case "status":
 		os.Exit(status())
@@ -105,7 +105,7 @@ func serve(stop chan struct{}) error {
 	// Reload when the lists change (a refresh, or the installer); refresh daily.
 	stamp := listStamp(dir)
 	nextUpdate := time.Now().Add(2 * time.Minute)
-	tick := time.NewTicker(time.Minute)
+	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
 		select {
