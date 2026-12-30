@@ -27,12 +27,11 @@ func main() {
 		}
 		fmt.Printf("%d rules in place\n", n)
 	case "status":
-		have, err := egress.Count()
+		have, want, err := egress.Status()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "egress-guard:", err)
 			os.Exit(1)
 		}
-		want := egress.Applied()
 		fmt.Printf("%d of %d rules in place\n", have, want)
 		if have != want || want == 0 {
 			os.Exit(1)

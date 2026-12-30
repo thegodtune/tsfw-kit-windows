@@ -148,7 +148,10 @@ func Apply(l Lists) (int, error) {
 	if err := removeAll(s); err != nil {
 		return 0, err
 	}
-	if err := s.AddProvider(&wf.Provider{ID: providerID, Name: providerName, Description: "tsfw-kit", Persistent: true}); err != nil {
+	// The provider carries the number of rules: committed with them, so the
+	// two can never disagree, whatever interrupts an Apply.
+	want := Expected(l)
+	if err := s.AddProvider(&wf.Provider{ID: providerID, Name: providerName, Description: "tsfw-kit", Persistent: true, Data: []byte(fmt.Sprint(want))}); err != nil {
 		return 0, fmt.Errorf("add provider: %w", err)
 	}
 	// The highest weight: decided before any other sublayer. A block here
@@ -195,26 +198,33 @@ func Apply(l Lists) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	if err := os.WriteFile(appliedFile(), []byte(fmt.Sprint(n)), 0o644); err != nil {
-		return n, fmt.Errorf("%d rules applied, but recording that failed: %w", n, err)
-	}
 	return n, nil
 }
 
-// appliedFile records how many rules the last Apply wrote: what Count is
-// checked against. (Comparing with the lists on disk instead would report a
-// gap during the moment between a list refresh and the Apply that follows.)
-func appliedFile() string {
-	return filepath.Join(os.Getenv("ProgramData"), "tsfw-kit", "egress-guard-applied")
-}
-
-// Applied is how many rules the last Apply wrote (0 if never).
-func Applied() int {
-	var n int
-	if b, err := os.ReadFile(appliedFile()); err == nil {
-		fmt.Sscan(string(b), &n)
+// Status is how many of the kit's rules are in the engine, and how many the
+// last Apply wrote (as recorded on the kit's provider), read together.
+func Status() (have, want int, err error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, 0, err
 	}
-	return n
+	defer unlock()
+	sess, err := open()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer sess.Close()
+	ps, err := sess.Providers()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, p := range ps {
+		if p.ID == providerID {
+			fmt.Sscan(string(p.Data), &want)
+		}
+	}
+	r, err := ourRules(sess)
+	return len(r), want, err
 }
 
 // layersFor: outgoing connections (TCP connects and the first UDP packet to
