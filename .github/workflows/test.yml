@@ -30,6 +30,19 @@ jobs:
         run: |
           $ProgressPreference = 'SilentlyContinue'
           Invoke-WebRequest https://download.wireguard.com/windows-client/wireguard-amd64-0.5.3.msi -OutFile $env:RUNNER_TEMP\wireguard.msi
+      - name: Fetch Tor (to try running it once the kit is on)
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $index = (Invoke-WebRequest https://dist.torproject.org/torbrowser/ -UseBasicParsing).Links.href
+          $ver = $index | Where-Object { $_ -match '^\d+(\.\d+)+/$' } | ForEach-Object { $_.TrimEnd('/') } |
+            Sort-Object { [version]$_ } | Select-Object -Last 1
+          $f = "tor-expert-bundle-windows-x86_64-$ver.tar.gz"
+          Invoke-WebRequest "https://dist.torproject.org/torbrowser/$ver/$f" -OutFile "$env:RUNNER_TEMP\$f"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\tor" | Out-Null
+          tar -xzf "$env:RUNNER_TEMP\$f" -C "$env:RUNNER_TEMP\tor"
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\tor" -Filter tor.exe | Copy-Item -Destination "$env:RUNNER_TEMP\tor.exe"
+          Write-Host "Tor ${ver}: $((Get-Item $env:RUNNER_TEMP\tor.exe).Length) bytes"
       - name: Install
         shell: powershell
         run: .\install.ps1 -Yes

@@ -3,11 +3,13 @@
 package egress
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -98,9 +100,41 @@ func notFound(err error) bool {
 	return false
 }
 
-// Apply replaces the kit's rules with Rules(doh, allowDNS), in one
-// transaction: there is never a moment without them.
-func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
+// MachineLists are this machine's lists: dns-guard's and tor-guard's
+// downloads (seeded at install), and MagicDNS where Tailscale is.
+func MachineLists() Lists {
+	base := filepath.Join(os.Getenv("ProgramData"), "tsfw-kit")
+	return Lists{DoH: MachineDoHList(), Tor: torList(filepath.Join(base, "tor-guard")), AllowDNS: MachineAllowDNS()}
+}
+
+func torList(dir string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, f := range []string{"relays.json", "sites.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			continue
+		}
+		var l struct{ V4, V6 []string }
+		if json.Unmarshal(b, &l) != nil {
+			continue
+		}
+		for _, s := range append(l.V4, l.V6...) {
+			if a, err := netip.ParseAddr(s); err == nil && !a.IsPrivate() && !a.IsLoopback() && !a.IsUnspecified() {
+				out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			}
+		}
+	}
+	return out
+}
+
+// Apply replaces the kit's rules with Rules(l), in one transaction: there
+// is never a moment without them.
+func Apply(l Lists) (int, error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return 0, fmt.Errorf("open the filtering engine: %w", err)
@@ -114,7 +148,10 @@ func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
 	if err := removeAll(s); err != nil {
 		return 0, err
 	}
-	if err := s.AddProvider(&wf.Provider{ID: providerID, Name: providerName, Description: "tsfw-kit", Persistent: true}); err != nil {
+	// The provider carries the number of rules: committed with them, so the
+	// two can never disagree, whatever interrupts an Apply.
+	want := Expected(l)
+	if err := s.AddProvider(&wf.Provider{ID: providerID, Name: providerName, Description: "tsfw-kit", Persistent: true, Data: []byte(fmt.Sprint(want))}); err != nil {
 		return 0, fmt.Errorf("add provider: %w", err)
 	}
 	// The highest weight: decided before any other sublayer. A block here
@@ -123,7 +160,7 @@ func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
 		return 0, fmt.Errorf("add sublayer: %w", err)
 	}
 	n := 0
-	for _, r := range Rules(doh, allowDNS) {
+	for _, r := range Rules(l) {
 		for _, layer := range layersFor(r) {
 			guid, err := windows.GenerateGUID()
 			if err != nil {
@@ -164,6 +201,32 @@ func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
 	return n, nil
 }
 
+// Status is how many of the kit's rules are in the engine, and how many the
+// last Apply wrote (as recorded on the kit's provider), read together.
+func Status() (have, want int, err error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer unlock()
+	sess, err := open()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer sess.Close()
+	ps, err := sess.Providers()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, p := range ps {
+		if p.ID == providerID {
+			fmt.Sscan(string(p.Data), &want)
+		}
+	}
+	r, err := ourRules(sess)
+	return len(r), want, err
+}
+
 // layersFor: outgoing connections (TCP connects and the first UDP packet to
 // each destination), IPv4 and/or IPv6 as the address says.
 func layersFor(r Rule) []wf.LayerID {
@@ -178,6 +241,11 @@ func layersFor(r Rule) []wf.LayerID {
 
 // Remove deletes the kit's rules (for an authorized uninstall).
 func Remove() error {
+	unlock, err := lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return err
@@ -196,6 +264,11 @@ func Remove() error {
 
 // Count is how many of the kit's rules are in the engine.
 func Count() (int, error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return 0, err
@@ -205,11 +278,39 @@ func Count() (int, error) {
 	return len(r), err
 }
 
-// Expected is how many rules Apply(doh, allowDNS) writes.
-func Expected(doh []netip.Prefix, allowDNS []netip.Addr) int {
+// Expected is how many rules Apply(l) writes.
+func Expected(l Lists) int {
 	n := 0
-	for _, r := range Rules(doh, allowDNS) {
+	for _, r := range Rules(l) {
 		n += len(layersFor(r))
 	}
 	return n
+}
+
+// lock: one Apply, Remove or Count at a time across the kit's programs
+// (dns-guard and tor-guard both reapply after their refreshes), so the
+// record of what was applied always belongs to the last Apply to commit.
+//
+// A Windows mutex belongs to the thread that took it, so the goroutine stays
+// on its thread until it lets go (otherwise the release fails and the mutex
+// stays held as long as that thread lives).
+func lock() (func(), error) {
+	runtime.LockOSThread()
+	name, _ := windows.UTF16PtrFromString(`Global\tsfw-kit-egress-guard`)
+	h, err := windows.CreateMutex(nil, false, name)
+	if err != nil && h == 0 {
+		runtime.UnlockOSThread()
+		return nil, fmt.Errorf("lock: %w", err)
+	}
+	ev, err := windows.WaitForSingleObject(h, 5*60*1000)
+	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != windows.WAIT_ABANDONED) {
+		windows.CloseHandle(h)
+		runtime.UnlockOSThread()
+		return nil, fmt.Errorf("lock: timed out")
+	}
+	return func() {
+		_ = windows.ReleaseMutex(h)
+		windows.CloseHandle(h)
+		runtime.UnlockOSThread()
+	}, nil
 }

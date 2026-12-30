@@ -9,7 +9,7 @@ function Check([string]$m, [scriptblock]$t) { try { if (& $t) { Pass $m } else {
 
 $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 . (Join-Path $kit 'lib\Common.ps1')
-foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
+foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
 Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
@@ -113,7 +113,12 @@ function Test-Tcp([string]$ip, [int]$port) {
   $c = New-Object Net.Sockets.TcpClient
   try { $c.ConnectAsync($ip, $port).Wait(4000) -and $c.Connected } catch { $false } finally { $c.Dispose() }
 }
-Check 'egress-guard rules all in place' { & (Join-Path $kit 'egress-guard\egress-guard.exe') status | Out-Null; $LASTEXITCODE -eq 0 }
+$st = & (Join-Path $kit 'egress-guard\egress-guard.exe') status 2>&1 | Out-String
+if ($LASTEXITCODE -eq 0) { Pass "egress-guard rules all in place ($($st.Trim()))" } else {
+  Fail "egress-guard rules all in place ($($st.Trim()))"
+  $d = Join-Path $env:ProgramData 'tsfw-kit'
+  foreach ($l in "$d\tor-guard\tor-guard.log", "$d\dns-guard\dns-guard.log") { Write-Host "--- $l"; Get-Content $l -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" } }
+}
 Check 'DNS to 8.8.8.8 blocked' { -not (Test-Dns 8.8.8.8) }
 Check 'DNS to 9.9.9.9 blocked' { -not (Test-Dns 9.9.9.9) }
 Check 'DNS to Cloudflare Families allowed' { Test-Dns 1.1.1.3 }
@@ -147,6 +152,35 @@ if (Test-Path $msi) {
   & $wg /uninstalltunnelservice wgtest 2>$null
 } else { Write-Host 'SKIP WireGuard not fetched' }
 
+# --- tor-guard ---------------------------------------------------------------------------
+Check 'tor-guard service running' { (Get-Service tor-guard).Status -eq 'Running' }
+$relay = ((Get-Content (Join-Path $env:ProgramData 'tsfw-kit\tor-guard\relays.json') -Raw | ConvertFrom-Json).v4 | Select-Object -Skip 100 -First 1)
+Check "Tor relay $relay unreachable" { -not (Test-Tcp $relay 443) -and -not (Test-Tcp $relay 9001) }
+$torExe = Join-Path $env:RUNNER_TEMP 'tor.exe'
+if (Test-Path $torExe) {
+  foreach ($name in 'tor.exe', 'notepad3.exe') {
+    $dir = Join-Path $env:USERPROFILE "tortest-$(Get-Random)"
+    New-Item -ItemType Directory $dir | Out-Null
+    $exe = Join-Path $dir $name
+    Copy-Item $torExe $exe
+    $p = Start-Process $exe -ArgumentList '--SocksPort', '9150' -PassThru -WindowStyle Hidden
+    $killed = $false
+    foreach ($i in 1..20) { Start-Sleep -Milliseconds 500; if ($p.HasExited) { $killed = $true; break } }
+    $gone = $false
+    foreach ($i in 1..10) { if (-not (Test-Path $exe)) { $gone = $true; break }; Start-Sleep 1 }
+    if ($killed -and $gone) { Pass "Tor run as ${name}: killed and deleted" } else { Fail "Tor run as ${name}: killed=$killed deleted=$gone" }
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+  }
+} else { Write-Host 'SKIP Tor not fetched' }
+$dl = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force $dl | Out-Null
+$bundle = Join-Path $dl 'tor-browser-windows-x86_64-portable-14.0.exe'
+Set-Content $bundle 'not really Tor Browser'
+$swept = $false
+foreach ($i in 1..30) { Start-Sleep 1; if (-not (Test-Path $bundle)) { $swept = $true; break } }
+if ($swept) { Pass 'Tor Browser installer in Downloads removed' } else { Fail 'Tor Browser installer in Downloads removed' }
+Check 'Chrome is left alone' { & (Join-Path $kit 'tor-guard\tor-guard.exe') judge $chrome | Out-Null; $LASTEXITCODE -eq 0 }
+
 # --- AI agents ------------------------------------------------------------------------
 $me = $env:USERPROFILE
 Check 'standing request in ~\.claude\CLAUDE.md' { (Get-Content "$me\.claude\CLAUDE.md" -Raw) -match 'tsfw-kit:begin' }
@@ -163,6 +197,34 @@ Check 'kit folder is read-only to users' {
 Set-ItemProperty $cr -Name DnsOverHttpsMode -Value automatic
 Check 'self-check notices encrypted DNS turned back on' { @(Invoke-KitCheck) -match 'DnsOverHttpsMode' }
 Set-ItemProperty $cr -Name DnsOverHttpsMode -Value off
+
+# --- the self-check task puts back what was taken away -----------------------------------
+function Invoke-CheckTask {
+  Start-ScheduledTask -TaskName tsfw-kit-check
+  Start-Sleep 2
+  foreach ($i in 1..180) { if ((Get-ScheduledTask -TaskName tsfw-kit-check).State -ne 'Running') { break }; Start-Sleep 1 }
+}
+Check 'self-check task runs as SYSTEM' { (Get-ScheduledTask -TaskName tsfw-kit-check).Principal.UserId -match 'SYSTEM|S-1-5-18' }
+Remove-ItemProperty $cr -Name DnsOverHttpsMode
+Remove-Item 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\WebsiteFilter' -Recurse
+$h = Get-Content $script:HostsFile | Where-Object { $_ -notmatch '0\.0\.0\.0' }; [IO.File]::WriteAllLines($script:HostsFile, $h)
+Set-Service dns-guard -StartupType Disabled; Stop-Service dns-guard -Force
+Stop-Service tor-guard -Force
+& (Join-Path $kit 'egress-guard\egress-guard.exe') remove | Out-Null
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name NameServer
+Remove-Item "$env:USERPROFILE\.claude\CLAUDE.md" -Force
+Check 'tampering seen by the self-check' { @(Invoke-KitCheck).Count -ge 6 }
+Invoke-CheckTask
+$left = @(Invoke-KitCheck)
+if ($left.Count) { Fail "self-check task put everything back (left: $($left -join '; '))" } else { Pass 'self-check task put everything back' }
+Check 'dns-guard back, starting with Windows' { (Get-Service dns-guard).Status -eq 'Running' -and (Get-Service dns-guard).StartType -eq 'Automatic' }
+Check 'proxy refused again after the repair' { Test-Refused browserling.com }
+Check 'DNS to 8.8.8.8 blocked again after the repair' { -not (Test-Dns 8.8.8.8) }
+Check 'repair recorded in report.json' { (Get-Content (Join-Path $env:ProgramData 'tsfw-kit\report.json') -Raw | ConvertFrom-Json).repaired.Count -gt 0 }
+Unregister-ScheduledTask -TaskName tsfw-kit-check -Confirm:$false
+$back = $false
+foreach ($i in 1..90) { Start-Sleep 1; if (Get-ScheduledTask -TaskName tsfw-kit-check -ErrorAction SilentlyContinue) { $back = $true; break } }
+if ($back) { Pass 'self-check task deleted: tor-guard put it back' } else { Fail 'self-check task deleted: tor-guard put it back' }
 
 Write-Host ''
 Write-Host "$passes passed, $fails failed"

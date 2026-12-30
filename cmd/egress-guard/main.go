@@ -20,21 +20,20 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "apply":
-		n, err := egress.Apply(egress.MachineDoHList(), egress.MachineAllowDNS())
+		n, err := egress.Apply(egress.MachineLists())
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "egress-guard:", err)
 			os.Exit(1)
 		}
 		fmt.Printf("%d rules in place\n", n)
 	case "status":
-		have, err := egress.Count()
+		have, want, err := egress.Status()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "egress-guard:", err)
 			os.Exit(1)
 		}
-		want := egress.Expected(egress.MachineDoHList(), egress.MachineAllowDNS())
 		fmt.Printf("%d of %d rules in place\n", have, want)
-		if have != want {
+		if have != want || want == 0 {
 			os.Exit(1)
 		}
 	case "remove":
