@@ -299,6 +299,7 @@ Remove-Item (Join-Path $ng 'models\640m.onnx') -Force
 & (Join-Path $kit 'egress-guard\egress-guard.exe') remove | Out-Null
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name NameServer
 Remove-Item "$env:USERPROFILE\.claude\CLAUDE.md" -Force
+$tamperedAt = (Get-Date).AddSeconds(-5)
 Check 'tampering seen by the self-check' { @(Invoke-KitCheck).Count -ge 6 }
 Invoke-CheckTask
 $left = @(Invoke-KitCheck)
@@ -309,7 +310,11 @@ Check 'nsfw-guard back with its model, starting with Windows' {
 Check 'dns-guard back, starting with Windows' { (Get-Service dns-guard).Status -eq 'Running' -and (Get-Service dns-guard).StartType -eq 'Automatic' }
 Check 'proxy refused again after the repair' { Test-Refused browserling.com }
 Check 'DNS to 8.8.8.8 blocked again after the repair' { -not (Test-Dns 8.8.8.8) }
-Check 'repair recorded in report.json' { (Get-Content (Join-Path $env:ProgramData 'tsfw-kit\report.json') -Raw | ConvertFrom-Json).repaired.Count -gt 0 }
+# check.log keeps every run (report.json only the latest: a scheduled run
+# right after the repair finds nothing to do).
+Check 'repair recorded in check.log' {
+  @(Get-Content (Join-Path $env:ProgramData 'tsfw-kit\check.log') | Where-Object { $_ -match ' repaired: ' -and [datetime]($_ -split ' ')[0] -ge $tamperedAt }).Count -gt 0
+}
 Unregister-ScheduledTask -TaskName tsfw-kit-check -Confirm:$false
 $back = $false
 foreach ($i in 1..90) { Start-Sleep 1; if (Get-ScheduledTask -TaskName tsfw-kit-check -ErrorAction SilentlyContinue) { $back = $true; break } }
