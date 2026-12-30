@@ -117,7 +117,7 @@ func serve(stop chan struct{}) error {
 				changed, err := dnsguard.Update(dir, log.Printf)
 				if changed {
 					// The encrypted-DNS servers' addresses may have changed.
-					if n, err := egress.Apply(egress.MachineDoHList(), egress.MachineAllowDNS()); err != nil {
+					if n, err := egress.Apply(egress.MachineLists()); err != nil {
 						log.Printf("egress-guard: %v", err)
 					} else {
 						log.Printf("egress-guard: %d rules", n)

@@ -3,6 +3,7 @@
 package egress
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -98,9 +99,36 @@ func notFound(err error) bool {
 	return false
 }
 
-// Apply replaces the kit's rules with Rules(doh, allowDNS), in one
-// transaction: there is never a moment without them.
-func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
+// MachineLists are this machine's lists: dns-guard's and tor-guard's
+// downloads (seeded at install), and MagicDNS where Tailscale is.
+func MachineLists() Lists {
+	base := filepath.Join(os.Getenv("ProgramData"), "tsfw-kit")
+	return Lists{DoH: MachineDoHList(), Tor: torList(filepath.Join(base, "tor-guard")), AllowDNS: MachineAllowDNS()}
+}
+
+func torList(dir string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, f := range []string{"relays.json", "sites.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			continue
+		}
+		var l struct{ V4, V6 []string }
+		if json.Unmarshal(b, &l) != nil {
+			continue
+		}
+		for _, s := range append(l.V4, l.V6...) {
+			if a, err := netip.ParseAddr(s); err == nil && !a.IsPrivate() && !a.IsLoopback() && !a.IsUnspecified() {
+				out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			}
+		}
+	}
+	return out
+}
+
+// Apply replaces the kit's rules with Rules(l), in one transaction: there
+// is never a moment without them.
+func Apply(l Lists) (int, error) {
 	s, err := open()
 	if err != nil {
 		return 0, fmt.Errorf("open the filtering engine: %w", err)
@@ -123,7 +151,7 @@ func Apply(doh []netip.Prefix, allowDNS []netip.Addr) (int, error) {
 		return 0, fmt.Errorf("add sublayer: %w", err)
 	}
 	n := 0
-	for _, r := range Rules(doh, allowDNS) {
+	for _, r := range Rules(l) {
 		for _, layer := range layersFor(r) {
 			guid, err := windows.GenerateGUID()
 			if err != nil {
@@ -205,10 +233,10 @@ func Count() (int, error) {
 	return len(r), err
 }
 
-// Expected is how many rules Apply(doh, allowDNS) writes.
-func Expected(doh []netip.Prefix, allowDNS []netip.Addr) int {
+// Expected is how many rules Apply(l) writes.
+func Expected(l Lists) int {
 	n := 0
-	for _, r := range Rules(doh, allowDNS) {
+	for _, r := range Rules(l) {
 		n += len(layersFor(r))
 	}
 	return n

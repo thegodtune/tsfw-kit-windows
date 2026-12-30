@@ -76,10 +76,18 @@ const (
 	weightBlock    = 10
 )
 
-// Rules builds the full rule set. doh is the downloaded list of encrypted-DNS
-// servers' addresses; allowDNS are extra DNS servers allowed on port 53 (only
-// Tailscale's MagicDNS, on a machine that has Tailscale).
-func Rules(doh []netip.Prefix, allowDNS []netip.Addr) []Rule {
+// Lists are the downloaded address lists the rules are built from.
+type Lists struct {
+	DoH []netip.Prefix // encrypted-DNS servers (dns-guard's download)
+	Tor []netip.Prefix // Tor relays and the Tor/Tails/Whonix download sites (tor-guard's)
+	// AllowDNS are extra DNS servers allowed on port 53 (only Tailscale's
+	// MagicDNS, on a machine that has Tailscale).
+	AllowDNS []netip.Addr
+}
+
+// Rules builds the full rule set.
+func Rules(l Lists) []Rule {
+	doh, allowDNS := l.DoH, l.AllowDNS
 	var out []Rule
 	for _, p := range []string{"127.0.0.0/8", "::1/128"} {
 		out = append(out, Rule{Name: "loopback", Permit: true, Weight: weightLoopback, Remote: netip.MustParsePrefix(p)})
@@ -99,6 +107,14 @@ func Rules(doh []netip.Prefix, allowDNS []netip.Addr) []Rule {
 	}
 	for _, p := range DoHPrefixes(doh) {
 		out = append(out, Rule{Name: "encrypted-DNS server", Weight: weightBlock, Remote: p})
+	}
+	seen := map[netip.Prefix]bool{}
+	for _, p := range l.Tor {
+		p = p.Masked()
+		if p.IsValid() && !seen[p] {
+			seen[p] = true
+			out = append(out, Rule{Name: "Tor", Weight: weightBlock, Remote: p})
+		}
 	}
 	for _, port := range VPNPortsUDP {
 		out = append(out, Rule{Name: "VPN port", Weight: weightBlock, Port: port, Proto: UDP})

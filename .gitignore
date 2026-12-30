@@ -1,3 +1,4 @@
 components/extension-guard/bin/
 components/dns-guard/bin/
 components/egress-guard/bin/
+components/tor-guard/bin/

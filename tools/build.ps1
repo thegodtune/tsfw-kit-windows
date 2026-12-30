@@ -23,7 +23,11 @@ try {
   New-Item -ItemType Directory -Force $eg | Out-Null
   go build -trimpath -ldflags '-s -w' -o (Join-Path $eg 'egress-guard.exe') ./cmd/egress-guard
   if ($LASTEXITCODE -ne 0) { throw 'go build egress-guard failed' }
+  $tg = Join-Path $root 'components\tor-guard\bin'
+  New-Item -ItemType Directory -Force $tg | Out-Null
+  go build -trimpath -ldflags '-s -w' -o (Join-Path $tg 'tor-guard.exe') ./cmd/tor-guard
+  if ($LASTEXITCODE -ne 0) { throw 'go build tor-guard failed' }
   go test ./internal/...
   if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
 } finally { Pop-Location }
-Write-Host 'built dns-guard.exe and egress-guard.exe'
+Write-Host 'built dns-guard.exe, egress-guard.exe and tor-guard.exe'

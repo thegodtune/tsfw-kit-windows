@@ -9,7 +9,7 @@ function Check([string]$m, [scriptblock]$t) { try { if (& $t) { Pass $m } else {
 
 $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 . (Join-Path $kit 'lib\Common.ps1')
-foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
+foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
 Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
@@ -146,6 +146,35 @@ if (Test-Path $msi) {
   if ($adapter) { Fail 'WireGuard tunnel refused (its driver is blocked)' } else { Pass 'WireGuard tunnel refused (its driver is blocked)' }
   & $wg /uninstalltunnelservice wgtest 2>$null
 } else { Write-Host 'SKIP WireGuard not fetched' }
+
+# --- tor-guard ---------------------------------------------------------------------------
+Check 'tor-guard service running' { (Get-Service tor-guard).Status -eq 'Running' }
+$relay = ((Get-Content (Join-Path $env:ProgramData 'tsfw-kit\tor-guard\relays.json') -Raw | ConvertFrom-Json).v4 | Select-Object -Skip 100 -First 1)
+Check "Tor relay $relay unreachable" { -not (Test-Tcp $relay 443) -and -not (Test-Tcp $relay 9001) }
+$torExe = Join-Path $env:RUNNER_TEMP 'tor.exe'
+if (Test-Path $torExe) {
+  foreach ($name in 'tor.exe', 'notepad3.exe') {
+    $dir = Join-Path $env:USERPROFILE "tortest-$(Get-Random)"
+    New-Item -ItemType Directory $dir | Out-Null
+    $exe = Join-Path $dir $name
+    Copy-Item $torExe $exe
+    $p = Start-Process $exe -ArgumentList '--SocksPort', '9150' -PassThru -WindowStyle Hidden
+    $killed = $false
+    foreach ($i in 1..20) { Start-Sleep -Milliseconds 500; if ($p.HasExited) { $killed = $true; break } }
+    $gone = $false
+    foreach ($i in 1..10) { if (-not (Test-Path $exe)) { $gone = $true; break }; Start-Sleep 1 }
+    if ($killed -and $gone) { Pass "Tor run as ${name}: killed and deleted" } else { Fail "Tor run as ${name}: killed=$killed deleted=$gone" }
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+  }
+} else { Write-Host 'SKIP Tor not fetched' }
+$dl = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force $dl | Out-Null
+$bundle = Join-Path $dl 'tor-browser-windows-x86_64-portable-14.0.exe'
+Set-Content $bundle 'not really Tor Browser'
+$swept = $false
+foreach ($i in 1..30) { Start-Sleep 1; if (-not (Test-Path $bundle)) { $swept = $true; break } }
+if ($swept) { Pass 'Tor Browser installer in Downloads removed' } else { Fail 'Tor Browser installer in Downloads removed' }
+Check 'Chrome is left alone' { & (Join-Path $kit 'tor-guard\tor-guard.exe') judge $chrome | Out-Null; $LASTEXITCODE -eq 0 }
 
 # --- AI agents ------------------------------------------------------------------------
 $me = $env:USERPROFILE

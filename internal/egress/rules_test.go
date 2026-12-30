@@ -30,7 +30,8 @@ func decide(rules []Rule, to netip.Addr, port uint16, pr Proto) (permit bool, ma
 
 func TestRules(t *testing.T) {
 	doh := []netip.Prefix{netip.MustParsePrefix("1.1.1.0/24"), netip.MustParsePrefix("192.168.1.1/32"), netip.MustParsePrefix("203.0.113.7/32")}
-	rules := Rules(doh, []netip.Addr{netip.MustParseAddr("100.100.100.100")})
+	rules := Rules(Lists{DoH: doh, AllowDNS: []netip.Addr{netip.MustParseAddr("100.100.100.100")},
+		Tor: []netip.Prefix{netip.MustParsePrefix("198.51.100.9/32")}})
 	a := netip.MustParseAddr
 	for _, c := range []struct {
 		to     string
@@ -55,6 +56,8 @@ func TestRules(t *testing.T) {
 		{"93.184.216.34", 1194, TCP, false},  // OpenVPN
 		{"93.184.216.34", 88, UDP, true},     // Kerberos stays open
 		{"93.184.216.34", 443, TCP, true},    // the web
+		{"198.51.100.9", 9001, TCP, false},   // a Tor relay
+		{"198.51.100.9", 443, TCP, false},
 	} {
 		got, _ := decide(rules, a(c.to), c.port, c.pr)
 		if got != c.permit {
