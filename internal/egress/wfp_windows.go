@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -277,16 +278,27 @@ func Expected(l Lists) int {
 // lock: one Apply, Remove or Count at a time across the kit's programs
 // (dns-guard and tor-guard both reapply after their refreshes), so the
 // record of what was applied always belongs to the last Apply to commit.
+//
+// A Windows mutex belongs to the thread that took it, so the goroutine stays
+// on its thread until it lets go (otherwise the release fails and the mutex
+// stays held as long as that thread lives).
 func lock() (func(), error) {
+	runtime.LockOSThread()
 	name, _ := windows.UTF16PtrFromString(`Global\tsfw-kit-egress-guard`)
 	h, err := windows.CreateMutex(nil, false, name)
 	if err != nil && h == 0 {
+		runtime.UnlockOSThread()
 		return nil, fmt.Errorf("lock: %w", err)
 	}
 	ev, err := windows.WaitForSingleObject(h, 5*60*1000)
 	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != windows.WAIT_ABANDONED) {
 		windows.CloseHandle(h)
+		runtime.UnlockOSThread()
 		return nil, fmt.Errorf("lock: timed out")
 	}
-	return func() { _ = windows.ReleaseMutex(h); windows.CloseHandle(h) }, nil
+	return func() {
+		_ = windows.ReleaseMutex(h)
+		windows.CloseHandle(h)
+		runtime.UnlockOSThread()
+	}, nil
 }
