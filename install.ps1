@@ -7,6 +7,9 @@
 
     -Yes            don't ask anything (ExtensionGuard gets a random password nobody knows)
     -Password PW    ExtensionGuard's uninstall password (give it to someone you trust)
+    -BlockSocial    block all the social media that allows adult content (Reddit, X, ...)
+    -SocialAllow LIST
+                    with -BlockSocial: leave these unblocked, e.g. "Telegram,X"
     -AgentsRequest FILE
                     use FILE as the AI agents' standing request instead of the default
     -Force          install on a Windows version the kit isn't tested on
@@ -16,6 +19,8 @@
 param(
   [switch]$Yes,
   [string]$Password,
+  [switch]$BlockSocial,
+  [string]$SocialAllow,
   [string]$AgentsRequest,
   [switch]$Force
 )
@@ -23,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $src = $PSScriptRoot
-foreach ($f in 'Common', 'Policies', 'Hosts', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $src "lib\$f.ps1") }
+foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $src "lib\$f.ps1") }
 
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -41,6 +46,7 @@ if (-not $supported) {
   if (-not $Force) { Say 'Nothing was changed. Use -Force to try anyway.'; exit 1 }
 }
 $unattended = $Yes -or -not [Environment]::UserInteractive
+$social = @(Select-SocialGroups $BlockSocial.IsPresent $SocialAllow $unattended)
 
 Step 'Kit files'
 # The installed copy: what the self-check repairs from. Only administrators
@@ -48,6 +54,10 @@ Step 'Kit files'
 New-Item -ItemType Directory -Force $script:KitDir, $script:DataDir | Out-Null
 if ((Resolve-Path $src).Path -ne (Resolve-Path $script:KitDir).Path) {
   foreach ($d in 'lib', 'data', 'agents') { Copy-Item (Join-Path $src $d) $script:KitDir -Recurse -Force }
+  $dg = Join-Path $script:KitDir 'components\dns-guard'
+  New-Item -ItemType Directory -Force (Join-Path $dg 'bin') | Out-Null
+  Copy-Item (Join-Path $src 'components\dns-guard\*.txt') $dg -Force
+  Copy-Item (Join-Path $src 'components\dns-guard\bin\dns-guard.exe') (Join-Path $dg 'bin') -Force
   foreach ($f in 'install.ps1', 'VERSION', 'LICENSE') { Copy-Item (Join-Path $src $f) $script:KitDir -Force }
   $eg = Join-Path $script:KitDir 'components\extension-guard'
   New-Item -ItemType Directory -Force (Join-Path $eg 'bin') | Out-Null
@@ -67,6 +77,9 @@ Install-BrowserPolicies
 
 Step 'Hosts file'
 Install-Hosts
+
+Step 'dns-guard (DNS through Cloudflare Families; proxies, VPNs and encrypted DNS refused)'
+Install-DnsGuard $social
 
 Step 'AI agents'
 Install-AgentsRequest $AgentsRequest

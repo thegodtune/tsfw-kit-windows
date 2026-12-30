@@ -1,5 +1,5 @@
-# Builds what the kit runs that isn't a script: ExtensionGuard's guard.exe,
-# from the source in components/extension-guard/source.
+# Builds what the kit runs that isn't a script: ExtensionGuard's guard.exe
+# (from the source in components/extension-guard/source) and dns-guard.exe.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $root 'components\extension-guard\source'
@@ -13,3 +13,13 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
 } finally { Pop-Location }
 Write-Host "built guard.exe $version"
+Push-Location $root
+try {
+  $dg = Join-Path $root 'components\dns-guard\bin'
+  New-Item -ItemType Directory -Force $dg | Out-Null
+  go build -trimpath -ldflags '-s -w' -o (Join-Path $dg 'dns-guard.exe') ./cmd/dns-guard
+  if ($LASTEXITCODE -ne 0) { throw 'go build dns-guard failed' }
+  go test ./internal/...
+  if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
+} finally { Pop-Location }
+Write-Host 'built dns-guard.exe'
