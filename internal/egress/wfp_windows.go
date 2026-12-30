@@ -129,6 +129,11 @@ func torList(dir string) []netip.Prefix {
 // Apply replaces the kit's rules with Rules(l), in one transaction: there
 // is never a moment without them.
 func Apply(l Lists) (int, error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return 0, fmt.Errorf("open the filtering engine: %w", err)
@@ -223,6 +228,11 @@ func layersFor(r Rule) []wf.LayerID {
 
 // Remove deletes the kit's rules (for an authorized uninstall).
 func Remove() error {
+	unlock, err := lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return err
@@ -241,6 +251,11 @@ func Remove() error {
 
 // Count is how many of the kit's rules are in the engine.
 func Count() (int, error) {
+	unlock, err := lock()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	s, err := open()
 	if err != nil {
 		return 0, err
@@ -257,4 +272,21 @@ func Expected(l Lists) int {
 		n += len(layersFor(r))
 	}
 	return n
+}
+
+// lock: one Apply, Remove or Count at a time across the kit's programs
+// (dns-guard and tor-guard both reapply after their refreshes), so the
+// record of what was applied always belongs to the last Apply to commit.
+func lock() (func(), error) {
+	name, _ := windows.UTF16PtrFromString(`Global\tsfw-kit-egress-guard`)
+	h, err := windows.CreateMutex(nil, false, name)
+	if err != nil && h == 0 {
+		return nil, fmt.Errorf("lock: %w", err)
+	}
+	ev, err := windows.WaitForSingleObject(h, 5*60*1000)
+	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != windows.WAIT_ABANDONED) {
+		windows.CloseHandle(h)
+		return nil, fmt.Errorf("lock: timed out")
+	}
+	return func() { _ = windows.ReleaseMutex(h); windows.CloseHandle(h) }, nil
 }

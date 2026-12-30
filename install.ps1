@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $src = $PSScriptRoot
-foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $src "lib\$f.ps1") }
+foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $src "lib\$f.ps1") }
 
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -64,7 +64,7 @@ if ((Resolve-Path $src).Path -ne (Resolve-Path $script:KitDir).Path) {
   $tg = Join-Path $script:KitDir 'components\tor-guard\bin'
   New-Item -ItemType Directory -Force $tg | Out-Null
   Copy-Item (Join-Path $src 'components\tor-guard\bin\tor-guard.exe') $tg -Force
-  foreach ($f in 'install.ps1', 'VERSION', 'LICENSE') { Copy-Item (Join-Path $src $f) $script:KitDir -Force }
+  foreach ($f in 'install.ps1', 'check.ps1', 'VERSION', 'LICENSE') { Copy-Item (Join-Path $src $f) $script:KitDir -Force }
   $eg = Join-Path $script:KitDir 'components\extension-guard'
   New-Item -ItemType Directory -Force (Join-Path $eg 'bin') | Out-Null
   Copy-Item (Join-Path $src 'components\extension-guard\extension-ids.json') $eg -Force
@@ -95,6 +95,9 @@ Install-EgressGuard
 
 Step 'AI agents'
 Install-AgentsRequest $AgentsRequest
+
+Step 'Self-check task'
+Install-CheckTask
 
 Step 'Self-check'
 $problems = @(Invoke-KitCheck)

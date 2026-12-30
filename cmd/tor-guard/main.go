@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
@@ -89,6 +91,7 @@ func serve(stop chan struct{}) {
 	defer poll.Stop()
 	nextQuick, nextFull := time.Now(), time.Now().Add(time.Minute)
 	nextRefresh := time.Now().Add(time.Minute)
+	nextTask := time.Now().Add(time.Minute)
 	refreshing := false
 	done := make(chan time.Duration, 1)
 	for {
@@ -108,6 +111,10 @@ func serve(stop chan struct{}) {
 			if now.After(nextFull) {
 				go w.Sweep(false)
 				nextFull = now.Add(fullSweep)
+			}
+			if now.After(nextTask) {
+				go keepCheckTask()
+				nextTask = now.Add(time.Minute)
 			}
 			if now.After(nextRefresh) && !refreshing {
 				refreshing = true
@@ -148,4 +155,27 @@ func (*service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.
 		}
 	}
 	return false, 0
+}
+
+// keepCheckTask puts the self-check task back if it was deleted or
+// disabled. The task in turn puts tor-guard back: each guards the other.
+func keepCheckTask() {
+	const task = "tsfw-kit-check"
+	schtasks := filepath.Join(os.Getenv("SystemRoot"), "System32", "schtasks.exe")
+	out, err := exec.Command(schtasks, "/Query", "/TN", task, "/FO", "CSV", "/NH").Output()
+	if err == nil && !strings.Contains(string(out), "Disabled") {
+		return
+	}
+	if err == nil {
+		if err := exec.Command(schtasks, "/Change", "/TN", task, "/ENABLE").Run(); err == nil {
+			log.Printf("self-check task was disabled: enabled again")
+		}
+		return
+	}
+	xml := filepath.Join(os.Getenv("ProgramFiles"), "tsfw-kit", "tsfw-kit-check.xml")
+	if b, err := exec.Command(schtasks, "/Create", "/TN", task, "/XML", xml, "/F").CombinedOutput(); err != nil {
+		log.Printf("self-check task missing, and putting it back failed: %v %s", err, b)
+		return
+	}
+	log.Printf("self-check task was missing: put back")
 }
