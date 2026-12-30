@@ -25,6 +25,14 @@ jobs:
       - name: Build ExtensionGuard
         shell: pwsh
         run: tools/build.ps1
+      - name: Package (as a release would)
+        shell: powershell
+        run: |
+          tools/package.ps1
+          Expand-Archive dist/tsfw-kit-windows.zip $env:RUNNER_TEMP\kit-check
+          foreach ($f in 'install.ps1', 'get.ps1', 'components\nsfw-guard\bin\nsfw-guard.exe', 'components\extension-guard\bin\guard.exe') {
+            if (-not (Test-Path "$env:RUNNER_TEMP\kit-check\$f")) { throw "release zip has no $f" }
+          }
       - name: Fetch WireGuard (to try making a tunnel once the kit is on)
         shell: powershell
         run: |

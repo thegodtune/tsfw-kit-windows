@@ -8,8 +8,7 @@ It is built so that switching it off takes deliberate, slow effort: settings
 are locked by policy, services restart themselves, and a self-check puts back
 whatever is removed.
 
-**Work in progress.** It's being built in phases, each tested on Windows
-before the next. Until the first release, use it only to try it out.
+## What it does
 
 | Phase | Layer | State |
 |---|---|---|
@@ -23,16 +22,34 @@ before the next. Until the first release, use it only to try it out.
 Each phase is tested on GitHub's Windows Server 2022 and 2025 machines on
 every change.
 
-## Install (for testing)
+## Install
 
-In PowerShell **as administrator**, from the unpacked kit:
+In PowerShell **as administrator** (right-click Start, "Terminal (Admin)" or
+"Windows PowerShell (Admin)"):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1 | iex
 ```
 
-`-Yes` asks nothing; `-Password PW` sets ExtensionGuard's uninstall password
-(give it to someone you trust). Running it again repairs whatever is missing.
+It downloads the latest release, checks it against the release's
+`SHA256SUMS`, and runs `install.ps1`. To pass options:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1))) -BlockSocial
+```
+
+| Option | |
+|---|---|
+| `-Yes` | ask nothing (ExtensionGuard gets a random uninstall password nobody knows) |
+| `-Password PW` | ExtensionGuard's uninstall password (give it to someone you trust) |
+| `-BlockSocial` | block the social media that allows adult content (Reddit, X, ...) |
+| `-SocialAllow LIST` | with `-BlockSocial`: leave these unblocked, e.g. `"Telegram,X"` |
+| `-AgentsRequest FILE` | use FILE as the AI agents' standing request |
+
+Or download `tsfw-kit-windows.zip` from the
+[releases](https://github.com/thegodtune/tsfw-kit-windows/releases), unpack
+it and run `powershell -ExecutionPolicy Bypass -File install.ps1`.
+Running it again repairs whatever is missing and changes nothing else.
 
 The installer downloads about 320 MB once, for nsfw-guard: a private Python
 with NudeNet, ffmpeg and the model, each pinned by checksum
@@ -54,8 +71,11 @@ played. Renaming a video doesn't get it checked again. Every decision is in
 
 ## Supported
 
-64-bit Windows 10 22H2 and Windows 11 (Home and Pro). Tested on GitHub's
-Windows Server 2022 and 2025 machines.
+64-bit Windows 10 22H2 and Windows 11 (Home and Pro), and Windows Server
+2022 and 2025. Every change and every release is tested on GitHub's Windows
+Server 2022 and 2025 machines (the release by installing it with the
+one-liner above); these share Windows 10 and 11's core, but the kit hasn't
+yet been tested on a Windows 10 or 11 PC.
 
 ## Not covered
 
@@ -63,6 +83,12 @@ Windows Server 2022 and 2025 machines.
   daily account that is a standard user, with the administrator password held
   by someone you trust, makes every layer much stronger.
 - The AI agents' standing request is a request, not a lock.
+- Virtual machines and WSL2 send their traffic through Windows' NAT, which
+  may get past the kit's network rules (their DNS still goes through
+  dns-guard).
+- A VPN over HTTPS (Windows' own SSTP, or OpenVPN on port 443) can't be
+  blocked by its port; dns-guard's VPN block lists stop the known VPN
+  services.
 - nsfw-guard checks videos, not pictures, and not videos streamed in a
   browser (the browser layers handle those).
 

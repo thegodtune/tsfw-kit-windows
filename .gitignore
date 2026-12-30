@@ -4,3 +4,4 @@ components/egress-guard/bin/
 components/tor-guard/bin/
 components/nsfw-guard/bin/
 __pycache__/
+dist/
