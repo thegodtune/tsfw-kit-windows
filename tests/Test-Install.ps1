@@ -9,7 +9,7 @@ function Check([string]$m, [scriptblock]$t) { try { if (& $t) { Pass $m } else {
 
 $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 . (Join-Path $kit 'lib\Common.ps1')
-foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
+foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
 Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
@@ -104,6 +104,48 @@ Get-Process dns-guard | Stop-Process -Force
 $back = $false
 foreach ($i in 1..20) { Start-Sleep 1; if ((Get-Service dns-guard).Status -eq 'Running' -and (Resolve-A example.com).Count) { $back = $true; break } }
 if ($back) { Pass 'dns-guard killed: back within 20 seconds' } else { Fail 'dns-guard killed: back within 20 seconds' }
+
+# --- egress-guard -----------------------------------------------------------------------
+function Test-Dns([string]$server) {
+  try { [bool](Resolve-DnsName example.com -Type A -Server $server -DnsOnly -QuickTimeout -ErrorAction Stop) } catch { $false }
+}
+function Test-Tcp([string]$ip, [int]$port) {
+  $c = New-Object Net.Sockets.TcpClient
+  try { $c.ConnectAsync($ip, $port).Wait(4000) -and $c.Connected } catch { $false } finally { $c.Dispose() }
+}
+Check 'egress-guard rules all in place' { & (Join-Path $kit 'egress-guard\egress-guard.exe') status | Out-Null; $LASTEXITCODE -eq 0 }
+Check 'DNS to 8.8.8.8 blocked' { -not (Test-Dns 8.8.8.8) }
+Check 'DNS to 9.9.9.9 blocked' { -not (Test-Dns 9.9.9.9) }
+Check 'DNS to Cloudflare Families allowed' { Test-Dns 1.1.1.3 }
+Check 'DNS over TLS to 9.9.9.9 blocked' { -not (Test-Tcp 9.9.9.9 853) }
+Check 'DNS over TLS to Families allowed' { Test-Tcp 1.1.1.3 853 }
+Check 'DoH server 1.1.1.1 unreachable on 443' { -not (Test-Tcp 1.1.1.1 443) }
+Check 'DoH server 8.8.8.8 unreachable on 443' { -not (Test-Tcp 8.8.8.8 443) }
+Check 'Families reachable on 443 (dns-guard upstream)' { Test-Tcp 1.1.1.3 443 }
+Check 'the web still works (example.com:443)' { Test-Tcp ((Resolve-A example.com)[0]) 443 }
+Check 'OpenVPN TCP 1194 blocked' { -not (Test-Tcp 93.184.215.14 1194) }
+Set-NetFirewallProfile -All -Enabled False
+Check 'Windows Firewall off: DNS to 8.8.8.8 still blocked' { -not (Test-Dns 8.8.8.8) }
+Check 'Windows Firewall off: DoH server 1.1.1.1 still unreachable' { -not (Test-Tcp 1.1.1.1 443) }
+Set-NetFirewallProfile -All -Enabled True
+& (Join-Path $kit 'egress-guard\egress-guard.exe') remove | Out-Null
+Check 'self-check notices egress-guard rules removed' { @(Invoke-KitCheck) -match 'egress-guard' }
+& (Join-Path $kit 'egress-guard\egress-guard.exe') apply | Out-Null
+Check 'egress-guard rules back after apply' { -not (@(Invoke-KitCheck) -match 'egress-guard') }
+
+# A VPN app: WireGuard installs, but can't make its tunnel.
+$msi = Join-Path $env:RUNNER_TEMP 'wireguard.msi'
+if (Test-Path $msi) {
+  Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', 'DO_NOT_LAUNCH=1' -Wait
+  $wg = "$env:ProgramFiles\WireGuard\wireguard.exe"
+  $conf = Join-Path $env:TEMP 'wgtest.conf'
+  Set-Content $conf "[Interface]`r`nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=`r`nAddress = 10.66.0.2/32`r`n`r`n[Peer]`r`nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=`r`nAllowedIPs = 10.66.0.1/32`r`nEndpoint = 93.184.215.14:443`r`n"
+  & $wg /installtunnelservice $conf
+  Start-Sleep 15
+  $adapter = Get-NetAdapter -Name wgtest -ErrorAction SilentlyContinue
+  if ($adapter) { Fail 'WireGuard tunnel refused (its driver is blocked)' } else { Pass 'WireGuard tunnel refused (its driver is blocked)' }
+  & $wg /uninstalltunnelservice wgtest 2>$null
+} else { Write-Host 'SKIP WireGuard not fetched' }
 
 # --- AI agents ------------------------------------------------------------------------
 $me = $env:USERPROFILE

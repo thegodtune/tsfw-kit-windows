@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $src = $PSScriptRoot
-foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $src "lib\$f.ps1") }
+foreach ($f in 'Common', 'Policies', 'Hosts', 'DnsGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $src "lib\$f.ps1") }
 
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -58,6 +58,9 @@ if ((Resolve-Path $src).Path -ne (Resolve-Path $script:KitDir).Path) {
   New-Item -ItemType Directory -Force (Join-Path $dg 'bin') | Out-Null
   Copy-Item (Join-Path $src 'components\dns-guard\*.txt') $dg -Force
   Copy-Item (Join-Path $src 'components\dns-guard\bin\dns-guard.exe') (Join-Path $dg 'bin') -Force
+  $eg2 = Join-Path $script:KitDir 'components\egress-guard\bin'
+  New-Item -ItemType Directory -Force $eg2 | Out-Null
+  Copy-Item (Join-Path $src 'components\egress-guard\bin\egress-guard.exe') $eg2 -Force
   foreach ($f in 'install.ps1', 'VERSION', 'LICENSE') { Copy-Item (Join-Path $src $f) $script:KitDir -Force }
   $eg = Join-Path $script:KitDir 'components\extension-guard'
   New-Item -ItemType Directory -Force (Join-Path $eg 'bin') | Out-Null
@@ -80,6 +83,9 @@ Install-Hosts
 
 Step 'dns-guard (DNS through Cloudflare Families; proxies, VPNs and encrypted DNS refused)'
 Install-DnsGuard $social
+
+Step 'egress-guard (no DNS around dns-guard, no encrypted DNS, no VPNs)'
+Install-EgressGuard
 
 Step 'AI agents'
 Install-AgentsRequest $AgentsRequest

@@ -9,6 +9,7 @@ function Invoke-KitCheck {
   if ($have -contains 'policies') { $bad += Test-BrowserPolicies }
   if ($have -contains 'hosts') { $bad += Test-Hosts }
   if ($have -contains 'dns-guard') { $bad += Test-DnsGuard }
+  if ($have -contains 'egress-guard') { $bad += Test-EgressGuard }
   if ($have -contains 'agents') { $bad += Test-AgentsRequest }
   return $bad
 }

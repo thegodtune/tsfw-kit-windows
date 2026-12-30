@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 
 	"github.com/thegodtune/tsfw-kit-windows/internal/dnsguard"
+	"github.com/thegodtune/tsfw-kit-windows/internal/egress"
 )
 
 const serviceName = "dns-guard"
@@ -113,7 +114,15 @@ func serve(stop chan struct{}) error {
 			return nil
 		case <-tick.C:
 			if time.Now().After(nextUpdate) {
-				_, err := dnsguard.Update(dir, log.Printf)
+				changed, err := dnsguard.Update(dir, log.Printf)
+				if changed {
+					// The encrypted-DNS servers' addresses may have changed.
+					if n, err := egress.Apply(egress.MachineDoHList(), egress.MachineAllowDNS()); err != nil {
+						log.Printf("egress-guard: %v", err)
+					} else {
+						log.Printf("egress-guard: %d rules", n)
+					}
+				}
 				if err != nil {
 					nextUpdate = time.Now().Add(time.Hour)
 				} else {
