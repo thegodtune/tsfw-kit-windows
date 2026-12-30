@@ -25,6 +25,11 @@ jobs:
       - name: Build ExtensionGuard
         shell: pwsh
         run: tools/build.ps1
+      - name: Fetch WireGuard (to try making a tunnel once the kit is on)
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://download.wireguard.com/windows-client/wireguard-amd64-0.5.3.msi -OutFile $env:RUNNER_TEMP\wireguard.msi
       - name: Install
         shell: powershell
         run: .\install.ps1 -Yes

@@ -19,7 +19,11 @@ try {
   New-Item -ItemType Directory -Force $dg | Out-Null
   go build -trimpath -ldflags '-s -w' -o (Join-Path $dg 'dns-guard.exe') ./cmd/dns-guard
   if ($LASTEXITCODE -ne 0) { throw 'go build dns-guard failed' }
+  $eg = Join-Path $root 'components\egress-guard\bin'
+  New-Item -ItemType Directory -Force $eg | Out-Null
+  go build -trimpath -ldflags '-s -w' -o (Join-Path $eg 'egress-guard.exe') ./cmd/egress-guard
+  if ($LASTEXITCODE -ne 0) { throw 'go build egress-guard failed' }
   go test ./internal/...
   if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
 } finally { Pop-Location }
-Write-Host 'built dns-guard.exe'
+Write-Host 'built dns-guard.exe and egress-guard.exe'
