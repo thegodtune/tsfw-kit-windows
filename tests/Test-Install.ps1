@@ -12,7 +12,8 @@ $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'TorGuard', 'NsfwGuard', 'Egress', 'Agents', 'ExtensionGuard', 'Task', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
-Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
+$first = @(Invoke-KitCheck)
+if ($first.Count) { Fail "self-check finds nothing wrong (found: $($first -join '; '))" } else { Pass 'self-check finds nothing wrong' }
 
 # --- ExtensionGuard -------------------------------------------------------------
 Check 'ExtensionGuard service running' { (Get-Service ExtensionGuard).Status -eq 'Running' }
