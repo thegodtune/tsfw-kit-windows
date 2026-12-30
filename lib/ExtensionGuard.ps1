@@ -56,6 +56,7 @@ function Test-ExtensionGuard {
   if (-not $s) { return @('ExtensionGuard: service missing') }
   if ($s.Status -ne 'Running') { $bad += "ExtensionGuard: service $($s.Status)" }
   $exe = Join-Path $script:EgDir 'guard.exe'
+  $ErrorActionPreference = 'Continue'      # stderr is output here, not an error
   $out = & $exe -config (Join-Path $script:EgDir 'extension-ids.json') status 2>&1 | Out-String
   if ($LASTEXITCODE -ne 0) { $bad += "ExtensionGuard: status failed: $out" }
   return $bad

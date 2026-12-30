@@ -31,6 +31,8 @@ Check 'Edge InPrivate off' { (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsof
 Check 'Firefox private browsing off' { (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox').DisablePrivateBrowsing -eq 1 }
 Check 'ExtensionGuard refuses to stop without the password' {
   $exe = Join-Path $kit 'extension-guard\guard.exe'
+  # Its refusal goes to stderr, which Windows PowerShell would raise as an error.
+  $ErrorActionPreference = 'Continue'
   & $exe -config (Join-Path $kit 'extension-guard\extension-ids.json') -password 'not-the-password-123' uninstall-service 2>&1 | Out-Null
   ($LASTEXITCODE -ne 0) -and ((Get-Service ExtensionGuard).Status -eq 'Running')
 }
