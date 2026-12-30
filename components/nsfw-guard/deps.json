@@ -14,7 +14,7 @@
   },
   "model": {
     "name": "640m.onnx",
-    "url": "https://github.com/notAI-tech/NudeNet/releases/download/v3.4-weights/640m.onnx",
+    "url": "https://raw.githubusercontent.com/thegodtune/tsfw-kit/61096efb32a95b014255408cc7166e7565f7e2cb/components/nsfw-guard/models/640m.onnx",
     "sha256": "04fe3d77980780c1f8297dc6d7f942fd5b3abe6942a188f742a85241e4f634eb",
     "size": 103538690
   },
