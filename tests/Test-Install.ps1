@@ -9,7 +9,7 @@ function Check([string]$m, [scriptblock]$t) { try { if (& $t) { Pass $m } else {
 
 $kit = Join-Path $env:ProgramFiles 'tsfw-kit'
 . (Join-Path $kit 'lib\Common.ps1')
-foreach ($f in 'Policies', 'Hosts', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
+foreach ($f in 'Policies', 'Hosts', 'DnsGuard', 'Agents', 'ExtensionGuard', 'Check') { . (Join-Path $kit "lib\$f.ps1") }
 
 # --- the kit's own check -------------------------------------------------------
 Check 'self-check finds nothing wrong' { @(Invoke-KitCheck).Count -eq 0 }
@@ -70,6 +70,40 @@ Check "hosts: $sample resolves to 0.0.0.0" {
 Check 'hosts: torproject.org resolves to 0.0.0.0' {
   (Resolve-DnsName torproject.org -Type A -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | Select-Object -First 1).IPAddress -eq '0.0.0.0'
 }
+
+# --- dns-guard ---------------------------------------------------------------------
+# -DnsOnly: past the hosts file, so this is dns-guard (and Families) answering.
+function Resolve-A([string]$n) {
+  Clear-DnsClientCache
+  @(Resolve-DnsName $n -Type A -DnsOnly -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress })
+}
+function Test-Refused([string]$n) { $a = Resolve-A $n; (-not $a.Count) -or ($a -contains '0.0.0.0') }
+Check 'dns-guard service running' { (Get-Service dns-guard).Status -eq 'Running' }
+Check 'dns-guard starts with Windows' { (Get-Service dns-guard).StartType -eq 'Automatic' }
+Check 'example.com resolves' { (Resolve-A example.com).Count -gt 0 }
+Check 'family.cloudflare-dns.com resolves (allowed under a blocked parent)' { (Resolve-A family.cloudflare-dns.com).Count -gt 0 }
+Check 'cloud browser browserling.com refused' { Test-Refused browserling.com }
+$proxy = (Get-Content (Join-Path $env:ProgramData 'tsfw-kit\dns-guard\source-ut1.txt') | Where-Object { $_ -match '^[a-z0-9-]+\.(com|net|org)$' } | Select-Object -Skip 50 -First 1)
+Check "web proxy $proxy refused" { Test-Refused $proxy }
+Check 'encrypted-DNS server dns.google refused' { Test-Refused dns.google }
+Check 'VPN service protonvpn.com refused' { Test-Refused protonvpn.com }
+Check 'Firefox canary use-application-dns.net refused' { Test-Refused use-application-dns.net }
+Check 'adult site refused by Cloudflare Families (past the hosts file)' { (Resolve-A pornhub.com) -contains '0.0.0.0' }
+Check 'social media: reddit.com refused (-BlockSocial)' { Test-Refused reddit.com }
+Check 'social media: telegram.org left alone (-SocialAllow Telegram)' { -not (Test-Refused telegram.org) }
+Check "Windows' DNS over HTTPS off" { (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient').DoHPolicy -eq 1 }
+
+# An adapter pointed elsewhere: the policy still wins.
+$if = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
+Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 8.8.8.8
+Check 'adapter DNS set to 8.8.8.8: proxy still refused (policy wins)' { Test-Refused browserling.com }
+Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 127.0.0.2, ::1
+
+# Killed: Windows starts it again.
+Get-Process dns-guard | Stop-Process -Force
+$back = $false
+foreach ($i in 1..20) { Start-Sleep 1; if ((Get-Service dns-guard).Status -eq 'Running' -and (Resolve-A example.com).Count) { $back = $true; break } }
+if ($back) { Pass 'dns-guard killed: back within 20 seconds' } else { Fail 'dns-guard killed: back within 20 seconds' }
 
 # --- AI agents ------------------------------------------------------------------------
 $me = $env:USERPROFILE
