@@ -189,7 +189,24 @@ func Apply(l Lists) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	_ = os.WriteFile(appliedFile(), []byte(fmt.Sprint(n)), 0o644)
 	return n, nil
+}
+
+// appliedFile records how many rules the last Apply wrote: what Count is
+// checked against. (Comparing with the lists on disk instead would report a
+// gap during the moment between a list refresh and the Apply that follows.)
+func appliedFile() string {
+	return filepath.Join(os.Getenv("ProgramData"), "tsfw-kit", "egress-guard-applied")
+}
+
+// Applied is how many rules the last Apply wrote (0 if never).
+func Applied() int {
+	var n int
+	if b, err := os.ReadFile(appliedFile()); err == nil {
+		fmt.Sscan(string(b), &n)
+	}
+	return n
 }
 
 // layersFor: outgoing connections (TCP connects and the first UDP packet to

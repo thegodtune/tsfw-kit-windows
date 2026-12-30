@@ -32,9 +32,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "egress-guard:", err)
 			os.Exit(1)
 		}
-		want := egress.Expected(egress.MachineLists())
+		want := egress.Applied()
 		fmt.Printf("%d of %d rules in place\n", have, want)
-		if have != want {
+		if have != want || want == 0 {
 			os.Exit(1)
 		}
 	case "remove":
