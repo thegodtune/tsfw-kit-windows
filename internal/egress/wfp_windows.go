@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"unsafe"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -297,7 +298,18 @@ func Expected(l Lists) int {
 func lock() (func(), error) {
 	runtime.LockOSThread()
 	name, _ := windows.UTF16PtrFromString(`Global\tsfw-kit-egress-guard`)
-	h, err := windows.CreateMutex(nil, false, name)
+	// Only SYSTEM and administrators may use it. Without this, a mutex a
+	// service (SYSTEM) created gets the default rights, which don't let an
+	// administrator's process take it ("Access is denied").
+	var sa *windows.SecurityAttributes
+	if sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;SY)(A;;GA;;;BA)"); err == nil {
+		sa = &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	}
+	h, err := windows.CreateMutex(sa, false, name)
+	if err == windows.ERROR_ACCESS_DENIED {
+		// One made by an older version: wait and release are all we need.
+		h, err = windows.OpenMutex(windows.SYNCHRONIZE|0x0001 /* MUTEX_MODIFY_STATE */, false, name)
+	}
 	if err != nil && h == 0 {
 		runtime.UnlockOSThread()
 		return nil, fmt.Errorf("lock: %w", err)
