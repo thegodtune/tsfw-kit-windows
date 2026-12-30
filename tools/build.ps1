@@ -27,7 +27,11 @@ try {
   New-Item -ItemType Directory -Force $tg | Out-Null
   go build -trimpath -ldflags '-s -w' -o (Join-Path $tg 'tor-guard.exe') ./cmd/tor-guard
   if ($LASTEXITCODE -ne 0) { throw 'go build tor-guard failed' }
+  $ng = Join-Path $root 'components\nsfw-guard\bin'
+  New-Item -ItemType Directory -Force $ng | Out-Null
+  go build -trimpath -ldflags '-s -w' -o (Join-Path $ng 'nsfw-guard.exe') ./cmd/nsfw-guard
+  if ($LASTEXITCODE -ne 0) { throw 'go build nsfw-guard failed' }
   go test ./internal/...
   if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
 } finally { Pop-Location }
-Write-Host 'built dns-guard.exe, egress-guard.exe and tor-guard.exe'
+Write-Host 'built dns-guard.exe, egress-guard.exe, tor-guard.exe and nsfw-guard.exe'

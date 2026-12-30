@@ -67,6 +67,7 @@ function Repair-Kit([string[]]$Problems) {
     'dns-guard|DNS policy' = { Install-DnsGuard $social }
     'tor-guard'        = { Install-TorGuard }
     'egress-guard|VPN drivers' = { Install-EgressGuard }
+    'nsfw-guard'       = { Install-NsfwGuard }
     'agents'           = { Install-AgentsRequest '' }
     'check task'       = { Install-CheckTask }
   }
