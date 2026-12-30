@@ -1,0 +1,103 @@
+name: Release
+
+# A tag v* builds the kit on Windows and publishes it (tsfw-kit-windows.zip,
+# get.ps1, SHA256SUMS). Then fresh machines install the published release
+# with the one-line get.ps1, exactly as a stranger would, and run the tests.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            components/extension-guard/source/go.sum
+      - name: Build
+        shell: pwsh
+        run: tools/build.ps1
+      - name: Package
+        shell: powershell
+        run: tools/package.ps1
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME doesn't match VERSION $v" }
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          $sums = Get-Content dist/SHA256SUMS -Raw
+          @"
+          Install, in PowerShell as administrator:
+
+          ``````powershell
+          irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1 | iex
+          ``````
+
+          See the [README](https://github.com/thegodtune/tsfw-kit-windows#readme) for options and what each layer does.
+
+          SHA256SUMS:
+
+          ``````
+          $sums
+          ``````
+          "@ -replace '(?m)^          ', '' | Set-Content $notes
+          gh release create $env:GITHUB_REF_NAME dist/tsfw-kit-windows.zip dist/get.ps1 dist/SHA256SUMS --title "tsfw-kit for Windows $v" --notes-file $notes
+
+  get-ps1:
+    needs: publish
+    if: always() && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    name: get.ps1 on ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch WireGuard and Tor (to try them once the kit is on)
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://download.wireguard.com/windows-client/wireguard-amd64-0.5.3.msi -OutFile $env:RUNNER_TEMP\wireguard.msi
+          $index = (Invoke-WebRequest https://dist.torproject.org/torbrowser/ -UseBasicParsing).Links.href
+          $ver = $index | Where-Object { $_ -match '^\d+(\.\d+)+/$' } | ForEach-Object { $_.TrimEnd('/') } |
+            Sort-Object { [version]$_ } | Select-Object -Last 1
+          $f = "tor-expert-bundle-windows-x86_64-$ver.tar.gz"
+          Invoke-WebRequest "https://dist.torproject.org/torbrowser/$ver/$f" -OutFile "$env:RUNNER_TEMP\$f"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\tor" | Out-Null
+          tar -xzf "$env:RUNNER_TEMP\$f" -C "$env:RUNNER_TEMP\tor"
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\tor" -Filter tor.exe | Copy-Item -Destination "$env:RUNNER_TEMP\tor.exe"
+      - name: Install with the one-liner (no options)
+        shell: powershell
+        run: irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1 | iex
+      - name: Install again with options (-Yes -BlockSocial -SocialAllow Telegram)
+        shell: powershell
+        run: |
+          & ([scriptblock]::Create((irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1))) -Yes -BlockSocial -SocialAllow Telegram
+      - name: Installed version is the release's
+        shell: powershell
+        run: |
+          $want = (Get-Content VERSION -Raw).Trim()
+          $have = (Get-Content "$env:ProgramFiles\tsfw-kit\VERSION" -Raw).Trim()
+          if ($want -ne $have) { throw "installed $have, expected $want" }
+      - name: Test
+        shell: powershell
+        run: .\tests\Test-Install.ps1
