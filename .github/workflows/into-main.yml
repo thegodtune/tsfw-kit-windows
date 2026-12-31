@@ -1,0 +1,27 @@
+name: Into main
+
+# main only takes pull requests from this repository's development branch
+# (a required check on main).
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  from-development:
+    name: only from development
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REF" != development ] || [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "main only takes pull requests from the development branch (this one is from $HEAD_REPO:$HEAD_REF)"
+            exit 1
+          fi
+          echo "from development: ok"
