@@ -60,3 +60,19 @@ jobs:
       - name: Test
         shell: powershell
         run: .\tests\Test-Install.ps1
+
+  # One check for the development branch rule to require, so adding or
+  # dropping a matrix entry never leaves the rule waiting on a missing check.
+  all-tests:
+    name: all tests pass
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every Windows tests job passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "Windows tests: $RESULT"
+          [ "$RESULT" = success ]
