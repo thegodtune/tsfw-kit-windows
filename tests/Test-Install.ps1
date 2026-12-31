@@ -283,10 +283,17 @@ Check 'self-check notices encrypted DNS turned back on' { @(Invoke-KitCheck) -ma
 Set-ItemProperty $cr -Name DnsOverHttpsMode -Value off
 
 # --- the self-check task puts back what was taken away -----------------------------------
-function Invoke-CheckTask {
-  Start-ScheduledTask -TaskName tsfw-kit-check
-  Start-Sleep 2
-  foreach ($i in 1..600) { if ((Get-ScheduledTask -TaskName tsfw-kit-check).State -ne 'Running') { break }; Start-Sleep 1 }
+# Waits for a whole run that started after $Since. The task's own 5-minute
+# trigger may already be running one that looked before the tampering, and
+# then Start-ScheduledTask is ignored (one run at a time): wait it out first.
+function Invoke-CheckTask([datetime]$Since) {
+  foreach ($i in 1..900) {
+    if ((Get-ScheduledTask -TaskName tsfw-kit-check).State -ne 'Running') {
+      if ((Get-ScheduledTaskInfo -TaskName tsfw-kit-check).LastRunTime -ge $Since) { return }
+      Start-ScheduledTask -TaskName tsfw-kit-check
+    }
+    Start-Sleep 1
+  }
 }
 Check 'self-check task runs as SYSTEM' { (Get-ScheduledTask -TaskName tsfw-kit-check).Principal.UserId -match 'SYSTEM|S-1-5-18' }
 Remove-ItemProperty $cr -Name DnsOverHttpsMode
@@ -300,10 +307,14 @@ Remove-Item (Join-Path $ng 'models\640m.onnx') -Force
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name NameServer
 Remove-Item "$env:USERPROFILE\.claude\CLAUDE.md" -Force
 $tamperedAt = (Get-Date).AddSeconds(-5)
+$tamperDone = Get-Date
 Check 'tampering seen by the self-check' { @(Invoke-KitCheck).Count -ge 6 }
-Invoke-CheckTask
+Invoke-CheckTask $tamperDone
 $left = @(Invoke-KitCheck)
-if ($left.Count) { Fail "self-check task put everything back (left: $($left -join '; '))" } else { Pass 'self-check task put everything back' }
+if ($left.Count) {
+  Fail "self-check task put everything back (left: $($left -join '; '))"
+  Get-Content (Join-Path $env:ProgramData 'tsfw-kit\check.log') -Tail 10 | ForEach-Object { Write-Host "    $_" }
+} else { Pass 'self-check task put everything back' }
 Check 'nsfw-guard back with its model, starting with Windows' {
   (Get-Service nsfw-guard).Status -eq 'Running' -and (Get-Service nsfw-guard).StartType -eq 'Automatic' -and (Test-Path (Join-Path $ng 'models\640m.onnx'))
 }
